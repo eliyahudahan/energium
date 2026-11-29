@@ -252,6 +252,11 @@ DOI: 10.1016/j.eswa.2025.127872
 - **Rolling features** were evaluated but excluded due to unclear semantics and negligible contribution.
 - **ACF seasonality is weak** (lag-24 = 0.062, lag-168 = 0.018). A seasonal model is not justified by the ACF alone — candidate for walk-forward test.
 
+## Data Integrity Findings
+- `features.parquet` contains 9 gaps at indices: [1559, 2663, ...]
+- `HourUTC` dtype: `datetime64[us]` ✅
+- Action: Documented as Known Limitation (no interpolation)
+
 ## Attribution
 
 Baseline compared against Energinet's official ForecastDayAhead field. Data source: Energinet (Danish TSO).
