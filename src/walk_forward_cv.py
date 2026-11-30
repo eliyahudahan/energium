@@ -12,6 +12,7 @@ def load_and_prepare_data(filepath: str) -> pd.DataFrame:
     df["HourUTC"] = pd.to_datetime(df["HourUTC"])
     df = df.sort_values("HourUTC").reset_index(drop=True)
     df["hour_x_lag24"] = df["hour"] * df["lag_24h"]
+    df["forecast_wind_1h_lag1"] = df["forecast_wind_1h"].shift(1)
     return df
 
 
@@ -29,6 +30,10 @@ def train_and_evaluate_fold(
     train_df: pd.DataFrame, test_df: pd.DataFrame, features: list[str]
 ) -> float:
     """Train LightGBM with chronological 10% early-stopping split and return test MAE."""
+    # Filter rows with NaN in target
+    train_df = train_df.dropna(subset=["error"])
+    test_df = test_df.dropna(subset=["error"])
+
     X_train, y_train = train_df[features].values, train_df["error"].values
     X_test, y_test = test_df[features].values, test_df["error"].values
 
@@ -52,7 +57,7 @@ def train_and_evaluate_fold(
 
 def run_walk_forward_cv() -> None:
     """Run 12-fold expanding-window CV across 2025 and print comparison summary."""
-    df = load_and_prepare_data("data/processed/features.parquet")
+    df = load_and_prepare_data("data/processed/features_fixed.parquet")
 
     base_features = [
         "forecast_wind_da",
@@ -60,7 +65,7 @@ def run_walk_forward_cv() -> None:
         "ramp_1h",
         "hour", "day_of_week", "month", "is_weekend",
         "forecast_lag_1h", "forecast_lag_2h", "forecast_lag_24h",
-        "is_big_ramp", "is_moderate_ramp",
+        "is_big_ramp", "is_moderate_ramp", "forecast_wind_1h_lag1",
     ]
 
     configs = {
@@ -93,17 +98,6 @@ def run_walk_forward_cv() -> None:
         wins = sum(1 for a, b in zip(maes, baseline_maes) if a < b) if name != "Baseline (19)" else "-"
         print(f"{name:<25} | {mean_mae:<10.2f} | {std_mae:<8.2f} | {wins} / {len(maes)}")
 
-times = [
-    pd.Timestamp("2025-01-01 08:00"),
-    pd.Timestamp("2025-01-01 09:00"),
-    pd.Timestamp("2025-01-01 11:00"),
-]
-
-def show_diffs(times):
-    for i in range(1, len(times)):
-        print((i, times[i] - times[i-1]))
-
-show_diffs(times)
 
 if __name__ == "__main__":
     run_walk_forward_cv()

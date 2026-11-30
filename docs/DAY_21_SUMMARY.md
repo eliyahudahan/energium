@@ -45,7 +45,7 @@
 - `lag_24h` computed on ROW offset, not TIME offset
 - At gap indices, `lag_24h` is NOT 24h ago — it's 1-3 days ago
 - **Impact:** Model learns incorrect relationship at gap indices
-- **Status:** Documented, not yet fixed
+- **Status:** Fixed in `features_fixed.parquet` (reindex + time-based lags)
 
 ### Gaps — Root Cause Investigation Needed
 - 9 gaps — all start at 21:00/22:00
@@ -59,29 +59,44 @@
 - **But:** `Forecast1Hour` has leakage (TimestampUTC after HourUTC)
 - **Potential:** `ForecastCurrent` — needs availability check
 
-## Tomorrow (Tuesday 01.12)
+## Lag Fix Experiment
 
-### Priority 1: Fix Gaps
-- Compare gaps to raw `settlement` data
-- If hours exist in raw → pipeline issue → fix merge/dropna
-- If not → source issue → document limitation
+### What
+- Created `src/fix_lags.py` — reindex to full hourly grid (17,376 rows)
+- Recompute lags by TIME (shift on full grid) — not by row offset
+- Result: `features_fixed.parquet`
 
-### Priority 2: Fix lag_24h Misalignment
-- Reindex to full hourly grid
-- Compute lags by TIME, not rows
-- Add test: `lag_24h` after gap = NaN or correct value
+### Result
+- Before fix: MAE 103.18 (lag by rows)
+- After fix:  MAE 103.12 (lag by time)
+- Difference: 0.06 MWh — **noise**
 
-### Priority 3: Re-run walk_forward_cv
-- After fixing lags — MAE will change
-- Update README with new numbers
+### Conclusion
+- Lag misalignment was NOT the main issue
+- 9 gaps (1-3 days each) were too small to affect 17,000 rows
+- Fix is still correct engineering — keep `features_fixed.parquet`
+- But do NOT expect MAE improvement from this fix alone
+
+### What This Means
+- The Up-Ramp bias is NOT caused by lag misalignment
+- The problem is elsewhere — likely in the forecast itself (`DayAhead` underpredicts)
+- Next: Deep Dive on `api/main.py` + `Dockerfile` (Tuesday)
 
 ## Decisions Made
 - ❌ Do NOT use `forecast_wind_1h` (leakage)
 - ❌ Do NOT use `forecast_wind_1h_lag1` (no value)
 - ✅ Keep baseline (19 features)
-- ⏳ Pending: gap fix + lag fix
+- ✅ Keep `features_fixed.parquet` (correct engineering)
+- ⏳ Pending: gap root cause + `api/main.py` deep dive
 
 ## Commits
 - `src/investigate_gaps.py` — gap investigation
 - `src/add_forecast_1h.py` — forecast 1h experiment
+- `src/fix_lags.py` — reindex + time-based lags
 - `features_v1_1.parquet` — experiment data
+- `features_fixed.parquet` — fixed lags
+
+## Tomorrow (Tuesday 01.12)
+- Deep Dive on `api/main.py` + `Dockerfile`
+- Docker build + run locally
+- Test `/predict` with valid and invalid input
