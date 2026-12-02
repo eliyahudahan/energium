@@ -6,7 +6,7 @@ SELECT
     is_big_ramp,
     COUNT(*) AS total_hours,
     ROUND(AVG(ABS(error)), 2) AS mae
-FROM 'data/processed/features.parquet'
+FROM 'data/processed/features_fixed.parquet'
 WHERE YEAR(HourUTC) = 2025
 GROUP BY MONTH(HourUTC), is_big_ramp
 ORDER BY month ASC, is_big_ramp ASC;
@@ -22,7 +22,7 @@ SELECT
     COUNT(*) AS total_hours,
     ROUND(AVG(ABS(error)), 2) AS mae,
     ROUND(AVG(error), 2) AS bias
-FROM 'data/processed/features.parquet'
+FROM 'data/processed/features_fixed.parquet'
 WHERE YEAR(HourUTC) = 2025
 GROUP BY HOUR(HourUTC)
 ORDER BY mae DESC;
@@ -42,7 +42,7 @@ SELECT
     COUNT(*) AS total_hours,
     ROUND(AVG(ABS(error)), 2) AS mae,
     ROUND(AVG(error), 2) AS bias
-FROM 'data/processed/features.parquet'
+FROM 'data/processed/features_fixed.parquet'
 WHERE YEAR(HourUTC) = 2025 AND is_big_ramp = 1
 GROUP BY ramp_direction
 ORDER BY mae DESC;

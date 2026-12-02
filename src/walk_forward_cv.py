@@ -57,7 +57,7 @@ def train_and_evaluate_fold(
 
 def run_walk_forward_cv() -> None:
     """Run 12-fold expanding-window CV across 2025 and print comparison summary."""
-    df = load_and_prepare_data("data/processed/features_fixed.parquet")
+    df = load_and_prepare_data("data/processed/features_final.parquet")
 
     base_features = [
         "forecast_wind_da",
