@@ -41,8 +41,8 @@ Wind is computed from four settlement fields:
 
 **Residual learning** — the model predicts `error = actual − forecast`, and the final prediction is `forecast + predicted_error`.
 
-Input: [weather features, time features, lag features, official forecast, ramp indicators]  
-Output: predicted_error  
+Input: [weather features, time features, lag features, official forecast, ramp indicators]
+Output: predicted_error
 Final: forecast + predicted_error
 
 ## Models
@@ -125,7 +125,6 @@ KS test between train (`2024-02` to `2025-06`) and test (`January 2026`) highlig
 
 **Implication:** Model performance may degrade during persistent high-wind regimes due to the lower-wind training set. This is tracked automatically via `src/check_mae.py`.
 
-
 ## Leakage Fix (Critical)
 
 During development, we found and fixed data leakage in rolling and ramp features. The original features used `.rolling()` and `.diff()` **without** `.shift(1)`, which included the current hour (the target).
@@ -145,12 +144,12 @@ During development, we found and fixed data leakage in rolling and ramp features
 
 | Rank | Feature | Importance |
 |---|---|---|
-| 1 | lag_1h | 1,263 |
-| 2 | forecast_wind_da | 1,010 |
-| 3 | forecast_lag_1h | 812 |
-| 4 | ramp_1h | 659 |
-| 5 | hour | 499 |
-| 18 | is_big_ramp | < 50 |
+| 1 | lag_1h | 1,134 |
+| 2 | forecast_wind_da | 915 |
+| 3 | forecast_lag_1h | 778 |
+| 4 | ramp_1h | 538 |
+| 5 | hour | 455 |
+| 18 | is_big_ramp | NOT in top 10 |
 
 **Note:** `is_big_ramp` ranks 18/19 — very low gain importance. In walk-forward CV (see below), removing it slightly degraded performance (mean MAE 103.52 → 103.59). **Decision: keep it.** Removing a feature that is not harming the model adds noise, not signal.
 
@@ -236,8 +235,9 @@ DOI: 10.1016/j.eswa.2025.127872
 - ✅ Day 10: Dashboard (Streamlit) — graphs, ACF, cuts, threshold on val
 - ✅ Day 11: Production (FastAPI) — bias correction removed after validation
 - ✅ Day 11b: Docker build + run verified (energium-api, 920MB)
+- ✅ Day 12: Pipeline verification (`src/pipeline.py`) — end-to-end
 - ⏳ Day 11c: Fly.io deployment (pending)
-- ⏳ Day 12: Summary + Blog post
+- ⏳ Day 12b: Summary + Blog post
 
 ## Limitations
 
@@ -253,8 +253,11 @@ DOI: 10.1016/j.eswa.2025.127872
 - **ACF seasonality is weak** (lag-24 = 0.062, lag-168 = 0.018). A seasonal model is not justified by the ACF alone — candidate for walk-forward test.
 
 ## Data Integrity Findings
-- `features.parquet` contains 9 gaps at indices: [1559, 2663, ...]
+
+- `features_final.parquet`: 17,376 rows (after reindex to full hourly grid)
+- 384 gaps marked with `is_gap` — excluded from training and evaluation
 - `HourUTC` dtype: `datetime64[us]` ✅
+- `lag_*` and `forecast_lag_*` computed by TIME (not rows) — verified by 12 tests
 - Action: Documented as Known Limitation (no interpolation)
 
 ## Attribution
@@ -317,6 +320,15 @@ To validate whether adding/removing features improves generalization across time
 **Result:** The canonical 19-feature model remains the best. Removing `is_big_ramp` and adding seasonality both degraded performance by ~0.05–0.07 MWh on average and won on only 4–5 out of 12 months.
 
 **Decision:** Keep the canonical 19-feature model. The weak ACF seasonality (lag-24 = 0.062) is not strong enough to justify a new feature. `is_big_ramp` stays — removing it adds noise, even though its gain importance is low.
+
+### Pipeline Verification (2026-12-06)
+
+Full end-to-end pipeline (`src/pipeline.py`) confirms:
+- **MAE (all 2025)**: 395.90 (forecast) → 103.22 (corrected) — **73.9% improvement**
+- **Bias (Up-Ramp)**: +743.56 (forecast) → -11.63 (corrected) — **98% reduction**
+- **Feature importance**: `lag_1h` (1134), `forecast_wind_da` (915), `is_big_ramp` NOT in top 10
+
+**Key insight:** The model REACTS via `lag_1h` — it does not PREDICT Up-Ramp in advance. The correction is general (73.9%), not specific to Up-Ramp (73.1%).
 
 ### Docker Verification (2026-11-16)
 The API was containerized and verified end-to-end.
