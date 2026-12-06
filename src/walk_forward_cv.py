@@ -69,11 +69,12 @@ def run_walk_forward_cv() -> None:
     ]
 
     configs = {
-        "Baseline (19)": base_features,
-        "Drop is_big_ramp (18)": [f for f in base_features if f != "is_big_ramp"],
-        "Add Seasonality (20)": base_features + ["hour_x_lag24"],
+    "Baseline (19)": base_features,
+    "Drop forecast_wind_da": [f for f in base_features if f != "forecast_wind_da"],
+    "Drop is_big_ramp (18)": [f for f in base_features if f != "is_big_ramp"],
+    "Add Seasonality (20)": base_features + ["hour_x_lag24"],
     }
-
+    
     test_periods = pd.date_range(start="2025-01-01", end="2025-12-01", freq="MS")
     results = {name: [] for name in configs}
 
