@@ -5,7 +5,7 @@ Analysis queries for Energium project.
 """
 
 import duckdb
-
+import pandas as pd
 FEATURES_PATH = 'data/processed/features_final.parquet'
 
 # 1. Monthly error by ramp flag
@@ -63,3 +63,18 @@ ORDER BY mae DESC;
 result_ramp = duckdb.sql(query_ramp).df()
 print("\n--- Forecast Error by Ramp Direction (2025) ---")
 print(result_ramp.to_string(index=False))
+
+
+
+def count_gaps(times):
+    times = pd.to_datetime(times)
+    count = 0
+    for i in range(1, len(times)):
+        diff = times[i] - times[i-1]
+        if diff != pd.Timedelta(hours=1):
+            count += 1
+    return count
+
+df = pd.read_parquet(FEATURES_PATH)
+times = df['HourUTC'].tolist()
+print(count_gaps(times))
