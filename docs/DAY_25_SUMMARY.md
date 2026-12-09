@@ -12,3 +12,17 @@
 - `is_big_ramp` may harm performance (9/12 wins without it)
 - `hour_x_lag24` does not help (5/12 wins)
 - gap=168 increased MAE from 102.84 to 103.76 — expected, prevents leakage
+
+## build_features.py — Production Model
+- Trains ONE final model on all train data
+- Saves lgbm_model.pkl for API/Dashboard
+- Uses 17 features (no forecast_wind_1h_lag1)
+- Different from walk_forward_cv.py (which tests 12 folds)
+
+## build_features.py — Production Model
+- Trains ONE final model on all train data
+- Saves lgbm_model.pkl for API/Dashboard
+- Uses 17 features (no forecast_wind_1h_lag1)
+- Uses features.parquet (16,992 rows) — not features_final
+- No explicit gap — but train/validation are time-separated
+- Improvement: switch to features_final.parquet (17,376 rows)
