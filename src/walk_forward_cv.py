@@ -27,30 +27,59 @@ def get_monthly_split(
 
 
 def train_and_evaluate_fold(
-    train_df: pd.DataFrame, test_df: pd.DataFrame, features: list[str]
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    features: list[str],
+    gap_hours: int = 168,   # 1 week — covers lag_168h
 ) -> float:
-    """Train LightGBM with chronological 10% early-stopping split and return test MAE."""
-    # Filter rows with NaN in target
+    """
+    Train LightGBM with chronological validation split and a gap to prevent leakage.
+    
+    - Validation = last 10% of train (min 1000 rows)
+    - Gap = 168 hours between train and validation (covers lag_168h)
+    - Early stopping on validation MAE
+    """
+    # 1. Filter rows with NaN in target
     train_df = train_df.dropna(subset=["error"])
     test_df = test_df.dropna(subset=["error"])
 
+    # 2. Split into X and y
     X_train, y_train = train_df[features].values, train_df["error"].values
     X_test, y_test = test_df[features].values, test_df["error"].values
 
+    # 3. Validation size = 10% of train, but at least 1000 rows
+    val_size = max(int(len(X_train) * 0.1), 1000)
+
+    # 4. Apply gap — exclude the last gap_hours rows from training
+    #    to avoid leakage from lag_168h
+    train_end = len(X_train) - val_size - gap_hours
+    val_start = len(X_train) - val_size
+
+    # 5. Sanity check — ensure enough rows for training
+    if train_end <= 0:
+        raise ValueError(
+            f"Not enough rows for training after gap: "
+            f"len={len(X_train)}, val_size={val_size}, gap={gap_hours}"
+        )
+
+    # 6. Build model
     model = lgb.LGBMRegressor(
-        n_estimators=500, learning_rate=0.05, num_leaves=31, random_state=42, verbose=-1
+        n_estimators=500,
+        learning_rate=0.05,
+        num_leaves=31,
+        random_state=42,
+        verbose=-1,
     )
 
-    val_size = int(len(X_train) * 0.1)
+    # 7. Train with gap — no overlap between train and validation
     model.fit(
-        X_train[:-val_size],
-        y_train[:-val_size],
-        eval_X=X_train[-val_size:],
-        eval_y=y_train[-val_size:],
+        X_train[:train_end], y_train[:train_end],
+        eval_X=X_train[val_start:], eval_y=y_train[val_start:],
         eval_metric="mae",
         callbacks=[lgb.early_stopping(50, verbose=False)],
     )
 
+    # 8. Predict on test and return MAE
     preds = model.predict(X_test)
     return float(mean_absolute_error(y_test, preds))
 
