@@ -1,15 +1,26 @@
-"""Check MAE — canonical training + leakage + drift checks."""
+"""Check MAE — verifier. Loads the saved model. Does NOT train."""
 import joblib
-import lightgbm as lgb
 import pandas as pd
 from scipy.stats import ks_2samp
 from sklearn.metrics import mean_absolute_error
 
-df = pd.read_parquet("data/processed/features.parquet")
+# === Load saved model ===
+model = joblib.load("models/lgbm_model.pkl")
+print(f"Loaded model: n_features={model.n_features_in_}, best_iteration={model.best_iteration_}")
+
+# === Load data ===
+df = pd.read_parquet("data/processed/features_final.parquet")
+df = df.sort_values("HourUTC").reset_index(drop=True)
+df = df[~df["is_gap"]]
+
+# Add forecast_wind_1h_lag1 — same as build_features.py
+df["forecast_wind_1h_lag1"] = df["forecast_wind_1h"].shift(1)
+
 train = df[df["split"] == "train"]
 val = df[df["split"] == "validation"]
 test = df[df["split"] == "test"]
 
+# 20 features — same as build_features.py
 features = [
     "forecast_wind_da",
     "lag_1h", "lag_2h", "lag_3h", "lag_6h", "lag_12h", "lag_24h", "lag_48h", "lag_168h",
@@ -17,40 +28,22 @@ features = [
     "hour", "day_of_week", "month", "is_weekend",
     "forecast_lag_1h", "forecast_lag_2h", "forecast_lag_24h",
     "is_big_ramp", "is_moderate_ramp",
+    "forecast_wind_1h_lag1",
 ]
 
-X_train = train[features].values
-y_train = train["error"].values
-X_val = val[features].values
-y_val = val["error"].values
 X_test = test[features].values
 y_test = test["error"].values
 
-# === Train model ===
-model = lgb.LGBMRegressor(
-    n_estimators=500,
-    learning_rate=0.05,
-    num_leaves=31,
-    random_state=42,
-)
-model.fit(
-    X_train, y_train,
-    eval_set=[(X_val, y_val)],
-    eval_metric="mae",
-    callbacks=[lgb.early_stopping(50)],
-)
-
-# === Test MAE ===
+# === Test MAE — from the saved model ===
 y_pred = model.predict(X_test)
 mae = mean_absolute_error(y_test, y_pred)
-print(f"Test MAE: {mae:.2f}")
-print(f"Best iteration: {model.best_iteration_}")
+print(f"\nTest MAE (saved model): {mae:.2f}")
 
 # === Overfitting check ===
-print(f"Train MAE: {mean_absolute_error(y_train, model.predict(X_train)):.2f}")
-print(f"Val MAE:   {mean_absolute_error(y_val, model.predict(X_val)):.2f}")
+print(f"Train MAE: {mean_absolute_error(train['error'].values, model.predict(train[features].values)):.2f}")
+print(f"Val MAE:   {mean_absolute_error(val['error'].values, model.predict(val[features].values)):.2f}")
 
-# === Leakage checks (with strict assertions) ===
+# === Leakage checks ===
 same_cols = sorted(train[features].columns) == sorted(test[features].columns)
 lag_consistency = (train["lag_1h"] == train["actual_wind_mwh"].shift(1)).mean()
 ramp_expected = train["actual_wind_mwh"].shift(1).diff(1)
@@ -67,7 +60,7 @@ assert lag_consistency > 0.999, f"Leakage check failed in lag_1h: {lag_consisten
 assert ramp_consistency > 0.999, f"Leakage check failed in ramp_1h: {ramp_consistency:.4f}"
 assert not target_in_features, "Leakage check failed: target found in features!"
 
-# === Drift checks (KS-test: All Train vs. Seasonal January Cohort) ===
+# === Drift checks ===
 print("\n=== Distribution Drift Checks (KS-Test) ===")
 drift_features = ["lag_1h", "forecast_wind_da", "lag_24h", "lag_168h"]
 train_jan = train[train["month"] == 1]
@@ -80,10 +73,21 @@ for col in drift_features:
         f"| vs Train Jan: KS={ks_jan:.3f} (p={p_jan:.4f})"
     )
 
-# === Saved artifact verification ===
+# === Assert: saved model matches build_features.py ===
 print("\n=== Saved Model Artifact Check ===")
-m = joblib.load("models/lgbm_model.pkl")
-print("n_features:", m.n_features_in_)
-print("best_iteration:", m.best_iteration_)
-print("params:", m.get_params())
-assert m.n_features_in_ == len(features), "Saved model feature count mismatch!"
+assert model.n_features_in_ == len(features), "Saved model feature count mismatch!"
+print(f"n_features: {model.n_features_in_} — matches {len(features)} ✓")
+
+# === Assert: MAE matches lgbm_results.json ===
+import json
+with open("models/lgbm_results.json") as f:
+    saved_results = json.load(f)
+
+saved_test_mae = saved_results["Test"]
+diff = abs(mae - saved_test_mae)
+print(f"\nSaved Test MAE: {saved_test_mae:.2f}")
+print(f"Verified Test MAE: {mae:.2f}")
+print(f"Difference: {diff:.4f}")
+assert diff < 0.01, f"MAE mismatch: saved={saved_test_mae}, verified={mae}"
+
+print("\n✓ All checks passed. The saved model is verified.")

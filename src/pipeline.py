@@ -31,6 +31,7 @@ def load_and_prepare_data(filepath):
     df = pd.read_parquet(filepath)
     df["HourUTC"] = pd.to_datetime(df["HourUTC"])
     df = df.sort_values("HourUTC").reset_index(drop=True)
+    df = df[~df["is_gap"]]
     df["hour_x_lag24"] = df["hour"] * df["lag_24h"]
     df["forecast_wind_1h_lag1"] = df["forecast_wind_1h"].shift(1)
     return df
@@ -50,16 +51,19 @@ def train_and_predict(train_df, test_df, features):
     X_train, y_train = train_df[features].values, train_df["error"].values
     X_test = test_df[features].values
 
+    val_size = max(int(len(X_train) * 0.1), 1000)
+    train_end = len(X_train) - val_size - 168
+
+    if train_end <= 0:
+        raise ValueError(f"Not enough rows after gap: len={len(X_train)}, val_size={val_size}, gap=168")
+
     model = lgb.LGBMRegressor(
         n_estimators=500, learning_rate=0.05, num_leaves=31, random_state=42, verbose=-1
     )
 
-    val_size = int(len(X_train) * 0.1)
     model.fit(
-        X_train[:-val_size],
-        y_train[:-val_size],
-        eval_X=X_train[-val_size:],
-        eval_y=y_train[-val_size:],
+        X_train[:train_end], y_train[:train_end],
+        eval_X=X_train[-val_size:], eval_y=y_train[-val_size:],
         eval_metric="mae",
         callbacks=[lgb.early_stopping(50, verbose=False)],
     )

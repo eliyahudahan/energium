@@ -61,17 +61,19 @@ Both use the same information set and the same evaluation metrics.
 | Energinet forecast | **645.24** | — |
 | Persistence t-1 | 119.89 | +81.4% |
 | LSTM | 181.33 | +71.9% |
-| **LightGBM (final, 19 features, canonical process)** | **97.29** | **+84.9%** 🏆 |
+| **LightGBM (final, 20 features, canonical process)** | **102.85** | **+84.06%** 🏆 |
 
-**Winner: LightGBM (MAE = 97.29, Skill = +84.9%).**
+**Winner: LightGBM (MAE = 102.85, Skill = +84.06%).**
 
 **Correction (2026-11-03):** The Energinet MAE on the January 2026 test set is 645.24 MWh, not 637.97 as previously stated. The earlier figure was a computation error (different dataset slice). All Skill scores have been recalculated. The corrected Skill is 84.9%.
 
-**Reproducibility note:** The canonical training script is `src/check_mae.py`. It produces MAE = 97.29. Earlier exploratory runs with different hyperparameters produced 93.42 and 101.25; these are not the canonical result. The difference is due to `max_depth` (limited to 6 in the older script) and `callbacks` configuration, not feature changes.
+**Reproducibility note:** The canonical training script is `src/build_features.py`. 
+It produces MAE = 102.85. The verifier is `src/check_mae.py` — it loads the saved model and asserts 
+MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 93.42 and 101.25; these are not the canonical result. The difference is due to `max_depth` (limited to 6 in the older script) and `callbacks` configuration, not feature changes.
 
-## Final Feature Set (19 features)
+## Final Feature Set (20 features)
 
-`forecast_wind_da`, `lag_1h`, `lag_2h`, `lag_3h`, `lag_6h`, `lag_12h`, `lag_24h`, `lag_48h`, `lag_168h`, `ramp_1h`, `hour`, `day_of_week`, `month`, `is_weekend`, `forecast_lag_1h`, `forecast_lag_2h`, `forecast_lag_24h`, `is_big_ramp`, `is_moderate_ramp`.
+`forecast_wind_da`, `lag_1h`, `lag_2h`, `lag_3h`, `lag_6h`, `lag_12h`, `lag_24h`, `lag_48h`, `lag_168h`, `ramp_1h`, `hour`, `day_of_week`, `month`, `is_weekend`, `forecast_lag_1h`, `forecast_lag_2h`, `forecast_lag_24h`, `is_big_ramp`, `is_moderate_ramp`, `forecast_wind_1h_lag1`.
 
 **Definitions:**
 - `is_big_ramp = (|ramp_1h| > 500)` — extreme wind change.
@@ -149,6 +151,7 @@ During development, we found and fixed data leakage in rolling and ramp features
 | 3 | forecast_lag_1h | 778 |
 | 4 | ramp_1h | 538 |
 | 5 | hour | 455 |
+| 10 | forecast_wind_1h_lag1 | 361 |
 | 18 | is_big_ramp | NOT in top 10 |
 
 **Note:** `is_big_ramp` ranks 18/19 — very low gain importance. In walk-forward CV (see below), removing it slightly degraded performance (mean MAE 103.52 → 103.59). **Decision: keep it.** Removing a feature that is not harming the model adds noise, not signal.
@@ -236,6 +239,7 @@ DOI: 10.1016/j.eswa.2025.127872
 - ✅ Day 11: Production (FastAPI) — bias correction removed after validation
 - ✅ Day 11b: Docker build + run verified (energium-api, 920MB)
 - ✅ Day 12: Pipeline verification (`src/pipeline.py`) — end-to-end
+- ✅ Day 13: Leakage fix — gap=168 + features_final + 20 features (MAE 97.29 → 102.85)
 - ⏳ Day 11c: Fly.io deployment (pending)
 - ⏳ Day 12b: Summary + Blog post
 
@@ -301,7 +305,8 @@ Walk-forward CV (see below) tested removing it: mean MAE went from 103.52 (basel
 | Experiment | MAE (test) | What we learned |
 |---|---|---|
 | Baseline: no correction | 645.24 | Energinet's raw forecast |
-| **Canonical model (check_mae.py)** | **97.29** | **Shipped** |
+|| **Canonical model (build_features.py, 20 features, gap=168)** | **102.85** | **Shipped** |
+| Old model (19 features, no gap) | 97.29 | ⚠️ Leakage — invalid |
 | max_depth=6 | 101.44 | Constrained model performed worse |
 | Optuna-tuned (optimize.py) | 97.95 | Hyperparameter tuning didn't beat the simple config |
 | Bias correction (+71.89) | 92.10 (historical) | ⚠️ **Invalid** — measured on test with threshold leakage. Corrected measurement: 101.98 (negligible vs 102.14). Removed. |
