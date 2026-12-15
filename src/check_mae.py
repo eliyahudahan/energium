@@ -91,3 +91,20 @@ print(f"Difference: {diff:.4f}")
 assert diff < 0.01, f"MAE mismatch: saved={saved_test_mae}, verified={mae}"
 
 print("\n✓ All checks passed. The saved model is verified.")
+
+# === Validation MAE ===
+val_pred = model.predict(val[features].values)
+val_corrected = val["forecast_wind_da"].values + val_pred
+val_mae = mean_absolute_error(val["actual_wind_mwh"].values, val_corrected)
+print(f"Validation MAE: {val_mae:.2f}")  # 102.46?
+
+# === Threshold ===
+threshold = 2 * val_mae
+print(f"Threshold: {threshold:.2f}")  # 204.9?
+
+# === Anomalies ===
+test_pred = model.predict(test[features].values)
+test_corrected = test["forecast_wind_da"].values + test_pred
+test_error = test["actual_wind_mwh"].values - test_corrected
+anomalies = (abs(test_error) > threshold).sum()
+print(f"Anomalies: {anomalies}")  # 95?

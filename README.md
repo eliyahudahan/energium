@@ -104,12 +104,12 @@ MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 9
 
 **Interpretation:** The residual ACF is **weak** across all lags. Lag-24 = 0.062 (daily seasonality) and lag-168 = 0.018 (weekly seasonality) are statistically significant given the large sample, but **practically small** (≈6% and ≈2% of variance). This does **not** justify a full seasonal model — at most, a single `hour × lag_24` interaction feature.
 
-**Critical:** The test ACF lag-1 (0.219) is **2× the full-series value** (0.108). January 2026 is not representative of the full period — it has stronger short-term correlation. This explains why test MAE (102.85) is better than validation MAE (102.14). Any seasonal feature must be validated on walk-forward CV, not on the test set alone.
+**Critical:** The test ACF lag-1 (0.219) is **2× the full-series value** (0.108). January 2026 is not representative of the full period — it has stronger short-term correlation. This explains why test MAE (102.85) differs from validation MAE (102.46). Any seasonal feature must be validated on walk-forward CV, not on the test set alone.
 
 ## Threshold Selection (Validation vs Test)
 
 The anomaly threshold (`2 × MAE`) is computed on **validation** (2025-07 to 2025-12), not on test.
-- Validation MAE: **102.14 MWh** → Threshold: **204.28 MWh** → **82 anomalies** in the test set.
+- Validation MAE: **102.46 MWh** → Threshold: **204.92 MWh** → **95 anomalies** in the test set.
 - Using the test set to compute the threshold would yield 96 anomalies — this is threshold leakage (selecting a threshold on the same data you measure). The validation-based threshold (82) is the honest number.
 
 ## Distribution Drift (Train → January 2026 Test)
@@ -311,7 +311,7 @@ The model was tested for signed bias across forecast ranges on validation. Resul
 | 2000–3000 | 859 | −7.70 |
 | 3000–5000 | 217 | **+0.27** |
 
-The model is **already unbiased** at high wind (+0.27 MWh). The previous `BIAS_CORRECTION = 71.89` was learned on Energinet's bias, not the model's — it added a **−71.62 MWh** bias in the 3000–5000 range. The layer was removed. Health check now reports `mae: 102.14` (validation), not the historical `92.10`.
+The model is **already unbiased** at high wind (+0.27 MWh). The previous `BIAS_CORRECTION = 71.89` was learned on Energinet's bias, not the model's — it added a **−71.62 MWh** bias in the 3000–5000 range. The layer was removed. Health check now reports `mae: 102.46` (validation), not the historical `92.10`.
 
 ### Why keep `is_big_ramp` despite low importance?
 Walk-forward CV (see below) tested removing it: mean MAE went from 103.52 (baseline) to 103.59 (without `is_big_ramp`). Removing it slightly **degraded** performance. A feature with low gain importance can still provide a small stabilizing effect. **Decision: keep it.** "If it ain't broke, don't fix it."

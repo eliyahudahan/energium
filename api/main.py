@@ -16,7 +16,7 @@ FEATURES = [
     "ramp_1h",
     "hour", "day_of_week", "month", "is_weekend",
     "forecast_lag_1h", "forecast_lag_2h", "forecast_lag_24h",
-    "is_big_ramp", "is_moderate_ramp",
+    "is_big_ramp", "is_moderate_ramp", "forecast_wind_1h_lag1",
 ]
 
 # REMOVED (2026-11-15): Bias correction layer.
@@ -45,6 +45,7 @@ class ForecastInput(BaseModel):
     forecast_lag_24h: float
     is_big_ramp: int
     is_moderate_ramp: int
+    forecast_wind_1h_lag1: float
 
 class PredictionOutput(BaseModel):
     original_forecast: float

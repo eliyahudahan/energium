@@ -16,23 +16,26 @@ st.markdown("""
 Energinet publishes an official day-ahead wind forecast. This project tests whether an ML model can correct it.
 
 ### 2. What are the principles?
-Based on 16,992 hours of wind generation (2024-2026) against the official forecast. The model learns the error and corrects it.
+Based on 17,376 hours of wind generation (2024-2026) against the official forecast. The model learns the error and corrects it.
 
 ### 3. What is the success rate?
-MAE = 97.29 MWh vs 645.24 for Energinet — an 84.9% improvement.
+MAE = 102.85 MWh vs 645.24 for Energinet — an 84.06% improvement.
 """)
 
 # === Load data and model (cached — disk read is expensive) ===
 @st.cache_data
 def load_data():
-    df = pd.read_parquet("data/processed/features.parquet")
+    df = pd.read_parquet("data/processed/features_final.parquet")
+    df = df[~df["is_gap"]]
+    df = df.sort_values("HourUTC").reset_index(drop=True)
+    df["forecast_wind_1h_lag1"] = df["forecast_wind_1h"].shift(1)
     with open("models/lgbm_model.pkl", "rb") as f:
         model = pickle.load(f)
     return df, model
 
 df, model = load_data()
 
-# === Feature list — must match training order in check_mae.py ===
+# === Feature list — must match training order in build_features.py ===
 features = [
     "forecast_wind_da",
     "lag_1h", "lag_2h", "lag_3h", "lag_6h", "lag_12h", "lag_24h", "lag_48h", "lag_168h",
@@ -40,6 +43,7 @@ features = [
     "hour", "day_of_week", "month", "is_weekend",
     "forecast_lag_1h", "forecast_lag_2h", "forecast_lag_24h",
     "is_big_ramp", "is_moderate_ramp",
+    "forecast_wind_1h_lag1",
 ]
 
 # === Compute threshold on VALIDATION, not test (avoid threshold leakage — Idit's lesson) ===
@@ -84,7 +88,7 @@ fig = px.line(
         "corrected": "#2ca02c",
     },
 )
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 # === Anomalies table ===
 st.dataframe(
@@ -116,7 +120,8 @@ axes_full[0].set_title("ACF — full series, lags 1-168")
 plot_pacf(residuals_full, lags=168, method="ywm", ax=axes_full[1])
 axes_full[1].set_title("PACF — full series, lags 1-168")
 plt.tight_layout()
-st.pyplot(fig_full, use_container_width=True)
+st.pyplot(fig_full, width="stretch")
+
 # === Read the ACF/PACF — extract conclusions as text ===
 acf_vals_full = acf(residuals_full, nlags=168)
 # 95% confidence band: ~1.96 / sqrt(n)
@@ -139,8 +144,8 @@ for lag in [1, 2, 24, 48, 72, 168]:
     st.write(f"  lag {lag:3d}: ACF = {acf_vals_full[lag]:+.3f}  {mark}")
 
 # Conclusions
-daily = spike(24)
-weekly = spike(168)
+daily = spike_strength(24)
+weekly = spike_strength(168)
 if daily and weekly:
     st.markdown("**Conclusion:** Significant daily (24) AND weekly (168) seasonality. "
                 "The model misses repeating patterns — candidate for seasonal features.")
@@ -162,7 +167,7 @@ axes_test[0].set_title("ACF — test only, lags 1-168")
 plot_pacf(residuals_test, lags=168, method="ywm", ax=axes_test[1])
 axes_test[1].set_title("PACF — test only, lags 1-168")
 plt.tight_layout()
-st.pyplot(fig_test, use_container_width=True)
+st.pyplot(fig_test, width="stretch")
 plt.close(fig_test)  # FIX: free memory
 
 # === Graph 2: daily MAE ===
@@ -184,7 +189,7 @@ fig_daily = px.bar(
     title="Daily MAE — January 2026",
     labels={"mae": "MAE (MWh)", "date": "Date"},
 )
-st.plotly_chart(fig_daily, use_container_width=True)
+st.plotly_chart(fig_daily, width="stretch")
 
 # === 4 cuts ===
 st.subheader("Where does the model miss?")
@@ -195,7 +200,7 @@ hourly_mae = test_daily.groupby("hour")["corrected_error"].apply(lambda x: x.abs
 hourly_mae.columns = ["hour", "mae"]
 fig_hour = px.bar(hourly_mae, x="hour", y="mae", title="MAE by Hour of Day",
                   labels={"mae": "MAE (MWh)", "hour": "Hour"})
-st.plotly_chart(fig_hour, use_container_width=True)
+st.plotly_chart(fig_hour, width="stretch")
 
 # Cut 2: MAE by day of week
 test_daily["dow"] = test_daily["HourUTC"].dt.day_name()
@@ -203,7 +208,7 @@ dow_mae = test_daily.groupby("dow")["corrected_error"].apply(lambda x: x.abs().m
 dow_mae.columns = ["day", "mae"]
 fig_dow = px.bar(dow_mae, x="day", y="mae", title="MAE by Day of Week",
                  labels={"mae": "MAE (MWh)", "day": "Day"})
-st.plotly_chart(fig_dow, use_container_width=True)
+st.plotly_chart(fig_dow, width="stretch")
 
 # Cut 3: MAE by production level
 test_daily["prod_bin"] = pd.cut(test_daily["actual_wind_mwh"], bins=5).astype(str)
@@ -211,7 +216,7 @@ prod_mae = test_daily.groupby("prod_bin", observed=True)["corrected_error"].appl
 prod_mae.columns = ["production_range", "mae"]
 fig_prod = px.bar(prod_mae, x="production_range", y="mae", title="MAE by Production Level",
                   labels={"mae": "MAE (MWh)", "production_range": "Production (MWh)"})
-st.plotly_chart(fig_prod, use_container_width=True)
+st.plotly_chart(fig_prod, width="stretch")
 
 # Cut 4: MAE by ramp intensity
 test_daily["ramp_abs"] = test_daily["ramp_1h"].abs()
@@ -226,7 +231,7 @@ fig_ramp = px.bar(
     title="MAE by Ramp Intensity (|ramp_1h|)",
     labels={"mae": "MAE (MWh)", "ramp_range": "|Ramp| (MWh/h)"},
 )
-st.plotly_chart(fig_ramp, use_container_width=True)
+st.plotly_chart(fig_ramp, width="stretch")
 
 # Sparse big-ramp numbers with caveat
 big_ramp_count = int(test_daily["is_big_ramp"].sum())
@@ -282,7 +287,7 @@ fig_imp = px.bar(
     labels={"importance": "Importance (gain)", "feature": "Feature"},
 )
 fig_imp.update_layout(yaxis=dict(autorange="reversed"))
-st.plotly_chart(fig_imp, use_container_width=True)
+st.plotly_chart(fig_imp, width="stretch")
 
 top3 = importance.head(3)
 st.markdown(f"**Top 3 features:** {', '.join(top3['feature'].tolist())}")
