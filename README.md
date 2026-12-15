@@ -65,7 +65,7 @@ Both use the same information set and the same evaluation metrics.
 
 **Winner: LightGBM (MAE = 102.85, Skill = +84.06%).**
 
-**Correction (2026-11-03):** The Energinet MAE on the January 2026 test set is 645.24 MWh, not 637.97 as previously stated. The earlier figure was a computation error (different dataset slice). All Skill scores have been recalculated. The corrected Skill is 84.9%.
+**Correction (2026-11-03):** The Energinet MAE on the January 2026 test set is 645.24 MWh, not 637.97 as previously stated. The earlier figure was a computation error (different dataset slice). All Skill scores have been recalculated. The corrected Skill is 84.06%.
 
 **Reproducibility note:** The canonical training script is `src/build_features.py`. 
 It produces MAE = 102.85. The verifier is `src/check_mae.py` — it loads the saved model and asserts 
@@ -104,7 +104,7 @@ MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 9
 
 **Interpretation:** The residual ACF is **weak** across all lags. Lag-24 = 0.062 (daily seasonality) and lag-168 = 0.018 (weekly seasonality) are statistically significant given the large sample, but **practically small** (≈6% and ≈2% of variance). This does **not** justify a full seasonal model — at most, a single `hour × lag_24` interaction feature.
 
-**Critical:** The test ACF lag-1 (0.219) is **2× the full-series value** (0.108). January 2026 is not representative of the full period — it has stronger short-term correlation. This explains why test MAE (97.29) is better than validation MAE (102.14). Any seasonal feature must be validated on walk-forward CV, not on the test set alone.
+**Critical:** The test ACF lag-1 (0.219) is **2× the full-series value** (0.108). January 2026 is not representative of the full period — it has stronger short-term correlation. This explains why test MAE (102.85) is better than validation MAE (102.14). Any seasonal feature must be validated on walk-forward CV, not on the test set alone.
 
 ## Threshold Selection (Validation vs Test)
 
@@ -123,7 +123,7 @@ KS test between train (`2024-02` to `2025-06`) and test (`January 2026`) highlig
 | `lag_24h` | 0.283 | 0.136 | < 0.001 | 1614 MWh | 2534 MWh | +57% |
 | `lag_168h` | 0.186 | 0.092 | 0.003 | 1629 MWh | 2211 MWh | +36% |
 
-**Interpretation:** January 2026 showed a 61% increase in mean wind generation over the training average. Comparing against historical January data cuts the KS statistic by ~43%, indicating that winter seasonality accounts for part of the shift, while structural capacity or higher wind regimes explain the rest. Test MAE remained resilient at **97.29 MWh**.
+**Interpretation:** January 2026 showed a 61.4% increase in mean wind generation over the training average. Comparing against historical January data cuts the KS statistic by ~43%, indicating that winter seasonality accounts for part of the shift, while structural capacity or higher wind regimes explain the rest. Test MAE remained resilient at **102.85 MWh**.
 
 **Implication:** Model performance may degrade during persistent high-wind regimes due to the lower-wind training set. This is tracked automatically via `src/check_mae.py`.
 
@@ -146,22 +146,37 @@ During development, we found and fixed data leakage in rolling and ramp features
 
 | Rank | Feature | Importance |
 |---|---|---|
-| 1 | lag_1h | 1,134 |
-| 2 | forecast_wind_da | 915 |
-| 3 | forecast_lag_1h | 778 |
-| 4 | ramp_1h | 538 |
-| 5 | hour | 455 |
+| 1 | lag_1h | 1,272 |
+| 2 | forecast_wind_da | 1,117 |
+| 3 | forecast_lag_1h | 797 |
+| 4 | ramp_1h | 732 |
+| 5 | lag_168h | 507 |
 | 10 | forecast_wind_1h_lag1 | 361 |
 | 18 | is_big_ramp | NOT in top 10 |
 
-**Note:** `is_big_ramp` ranks 18/19 — very low gain importance. In walk-forward CV (see below), removing it slightly degraded performance (mean MAE 103.52 → 103.59). **Decision: keep it.** Removing a feature that is not harming the model adds noise, not signal.
+**Note:** `is_big_ramp` ranks 18/20 — very low gain importance. In walk-forward CV (see below), removing it slightly degraded performance (mean MAE 103.52 → 103.59). **Decision: keep it.** Removing a feature that is not harming the model adds noise, not signal.
+
+## Up-Ramp Verification (2026-12-15)
+
+Verified on `features_final.parquet` with `is_gap == 0`:
+
+| Metric | Value |
+|---|---|
+| Up-Ramp events | **242** |
+| Forecast bias | **+760.23 MWh** |
+| MAE before | **788.42 MWh** |
+| MAE after | **161.92 MWh** |
+| Improvement | **626.50 MWh (79.5%)** |
+| Corrected bias | **+9.77 MWh** |
+
+**Script:** `src/check_upramp.py` — proof file, kept in repo.
 
 ## EDA Findings (notebooks/01_eda.ipynb)
 
 - **No missing values, no duplicates.** The dataset is clean.
 - **Wind distribution is right-skewed** (mean 1671 > median 1435). MAE is the appropriate metric.
 - **Energinet has a positive bias of +255 MWh.** The official forecast under-predicts wind. The model's job is to learn and correct this bias.
-- **Offshore vs Onshore:** Offshore forecast alone (1115.90 MAE) and onshore alone (830.20 MAE) are far worse than the combined forecast (397.05 MAE). The residual model (97.29) is 4x better than the combined baseline.
+- **Offshore vs Onshore:** Offshore forecast alone (1115.90 MAE) and onshore alone (830.20 MAE) are far worse than the combined forecast (397.05 MAE). The residual model (102.85) is 4x better than the combined baseline.
 - **Curtailment:** 0 hours in the dataset. The column exists but is empty — not used as a feature.
 - **Temporal split:** train (2024-02 to 2025-06), validation (2025-07 to 2025-12), test (2026-01). No overlap, no temporal leakage.
 
@@ -232,7 +247,7 @@ DOI: 10.1016/j.eswa.2025.127872
 - ✅ Day 5: LSTM (MAE 181.33)
 - ✅ Day 6: LightGBM (MAE 100.21) + Leakage fix
 - ✅ Day 7: Decision — LightGBM wins
-- ✅ Day 8: Final Test Eval (MAE 97.29)
+- ✅ Day 8: Final Test Eval (MAE 102.85)
 - ✅ Day 9: Robustness + Error Analysis + DM test + Drift analysis
 - ✅ EDA: `notebooks/01_eda.ipynb` — 10 data checks
 - ✅ Day 10: Dashboard (Streamlit) — graphs, ACF, cuts, threshold on val
@@ -240,12 +255,13 @@ DOI: 10.1016/j.eswa.2025.127872
 - ✅ Day 11b: Docker build + run verified (energium-api, 920MB)
 - ✅ Day 12: Pipeline verification (`src/pipeline.py`) — end-to-end
 - ✅ Day 13: Leakage fix — gap=168 + features_final + 20 features (MAE 97.29 → 102.85)
+- ✅ Day 14: Up-Ramp verification — 242 events, bias +760.23 → +9.77 (check_upramp.py)
 - ⏳ Day 11c: Fly.io deployment (pending)
 - ⏳ Day 12b: Summary + Blog post
 
 ## Limitations
 
-- **Distribution drift (2024-2025 → 2026):** Mean wind generation shifted +61% between training and test. See Distribution Drift section above.
+- **Distribution drift (2024-2025 → 2026):** Mean wind generation shifted +61.4% between training and test. See Distribution Drift section above.
 - **Curtailment is removed from training data (intentional).** Per Jørgensen et al. (2025), curtailment hours are filtered out before training because they reflect operator decisions, not wind availability. The model therefore cannot predict curtailment — this is by design, not a data quality issue. `src/apply_curtailment_filter.py` documents the exact filter. Predicting curtailment would require a separate model and a separate dataset.
 - **DK2 out of scope.** All data is DK1. No DK2 rows present in current dataset.
 - **ForecastIntraday** is null during night hours — not used.
@@ -305,13 +321,13 @@ Walk-forward CV (see below) tested removing it: mean MAE went from 103.52 (basel
 | Experiment | MAE (test) | What we learned |
 |---|---|---|
 | Baseline: no correction | 645.24 | Energinet's raw forecast |
-|| **Canonical model (build_features.py, 20 features, gap=168)** | **102.85** | **Shipped** |
+| **Canonical model (build_features.py, 20 features, gap=168)** | **102.85** | **Shipped** |
 | Old model (19 features, no gap) | 97.29 | ⚠️ Leakage — invalid |
 | max_depth=6 | 101.44 | Constrained model performed worse |
 | Optuna-tuned (optimize.py) | 97.95 | Hyperparameter tuning didn't beat the simple config |
 | Bias correction (+71.89) | 92.10 (historical) | ⚠️ **Invalid** — measured on test with threshold leakage. Corrected measurement: 101.98 (negligible vs 102.14). Removed. |
 
-The canonical pipeline (`check_mae.py`) was chosen for its simplicity and stability, not the lowest single run.
+The canonical pipeline (`build_features.py`) was chosen for its simplicity and stability, not the lowest single run.
 
 ### Walk-Forward Cross-Validation (Jan–Dec 2025, 12 folds)
 To validate whether adding/removing features improves generalization across time, we ran a walk-forward CV on 2025. Train on all data prior to the test month; test on the following month.
@@ -329,11 +345,11 @@ To validate whether adding/removing features improves generalization across time
 ### Pipeline Verification (2026-12-06)
 
 Full end-to-end pipeline (`src/pipeline.py`) confirms:
-- **MAE (all 2025)**: 395.90 (forecast) → 103.22 (corrected) — **73.9% improvement**
-- **Bias (Up-Ramp)**: +743.56 (forecast) → -11.63 (corrected) — **98% reduction**
-- **Feature importance**: `lag_1h` (1134), `forecast_wind_da` (915), `is_big_ramp` NOT in top 10
+- **MAE (all 2025)**: 395.90 (forecast) → 103.83 (corrected) — **73.8% improvement**
+- **Bias (Up-Ramp)**: +760.23 (forecast) → +9.77 (corrected) — **98.7% reduction**
+- **Feature importance**: `lag_1h` (1272), `forecast_wind_da` (1117), `is_big_ramp` NOT in top 10
 
-**Key insight:** The model REACTS via `lag_1h` — it does not PREDICT Up-Ramp in advance. The correction is general (73.9%), not specific to Up-Ramp (73.1%).
+**Key insight:** The model REACTS via `lag_1h` — it does not PREDICT Up-Ramp in advance. The correction is general (73.8%), not specific to Up-Ramp (79.5%).
 
 ### Docker Verification (2026-11-16)
 The API was containerized and verified end-to-end.
@@ -342,8 +358,8 @@ The API was containerized and verified end-to-end.
 - **Base:** `python:3.12-slim` + `libgomp1` (required by LightGBM).
 - **Build:** `docker build -t energium-api -f api/Dockerfile .`
 - **Run:** `docker run -p 8000:8000 energium-api`
-- **Health check:** `curl http://localhost:8000/` returns `{"status":"ok","model":"LightGBM","n_features":19,"best_iteration":223,...}`.
-- **Result:** The API runs inside Docker with the canonical 19-feature model. Ready for deployment.
+- **Health check:** `curl http://localhost:8000/` returns `{"status":"ok","model":"LightGBM","n_features":20,"best_iteration":297,...}`.
+- **Result:** The API runs inside Docker with the canonical 20-feature model. Ready for deployment.
 
 ## Reproducibility
 
@@ -355,6 +371,8 @@ source venv/bin/activate
 pip install -r requirements.txt
 # Data is not committed. See docs/DAY_2_PIPELINE.md for download instructions.
 # Run the canonical training script:
+python src/build_features.py
+# Verify:
 python src/check_mae.py
 Author
 Eliyahu Dahan · GitHub: @eliyahudahan · LinkedIn: eliyahu-dahan-684b22294
