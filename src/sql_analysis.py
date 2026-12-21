@@ -78,3 +78,47 @@ def count_gaps(times):
 df = pd.read_parquet(FEATURES_PATH)
 times = df['HourUTC'].tolist()
 print(count_gaps(times))
+
+def summarize_gaps(times):
+    """
+    Summarize time gaps in a timestamp series.
+    
+    Assumes an hourly grid: each hour should appear exactly once.
+    Returns counts and sizes of gaps > 1h, gaps < 1h, and duplicates.
+    
+    Args:
+        times: iterable of timestamps (will be converted to datetime and sorted)
+    
+    Returns:
+        dict with keys:
+            n_gaps: number of gaps > 1 hour
+            total_missing_hours: total hours missing across all gaps > 1h
+            gap_sizes_hours: list of gap sizes in hours (for gaps > 1h)
+            n_small_gaps: number of gaps < 1 hour (should be 0 on hourly grid)
+            small_gap_sizes_minutes: list of small gap sizes in minutes
+            n_duplicates: number of duplicated timestamps
+            n_zero_diffs: number of zero-diff pairs (same timestamp twice)
+    """
+    # Convert to datetime and sort (unsorted input would produce negative diffs)
+    times = pd.to_datetime(times).sort_values()
+    
+    # Check for duplicate timestamps
+    n_duplicates = times.duplicated().sum()
+    
+    # Compute diffs between consecutive timestamps
+    diffs = times[1:] - times[:-1]
+    
+    # Classify gaps
+    gaps_gt_1h = diffs[diffs > pd.Timedelta(hours=1)]      # gaps > 1 hour (real gaps)
+    gaps_lt_1h = diffs[(diffs < pd.Timedelta(hours=1)) & (diffs > pd.Timedelta(0))]  # gaps < 1 hour (should not occur)
+    gaps_zero = diffs[diffs == pd.Timedelta(0)]             # zero-diff pairs (duplicates)
+    
+    return {
+        "n_gaps": len(gaps_gt_1h),
+        "total_missing_hours": int(gaps_gt_1h.sum() / pd.Timedelta(hours=1)) - len(gaps_gt_1h),
+        "gap_sizes_hours": [int(g / pd.Timedelta(hours=1)) for g in gaps_gt_1h],
+        "n_small_gaps": len(gaps_lt_1h),
+        "small_gap_sizes_minutes": [int(g / pd.Timedelta(minutes=1)) for g in gaps_lt_1h],
+        "n_duplicates": int(n_duplicates),
+        "n_zero_diffs": len(gaps_zero),
+    }

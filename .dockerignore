@@ -1,0 +1,11 @@
+venv/
+.git/
+.pytest_cache/
+notebooks/
+docs/
+data/
+tests/
+dashboard.py
+check_upramp.py
+requirements-lock.txt
+*.md
