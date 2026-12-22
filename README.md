@@ -1,7 +1,16 @@
 # 🌿 Energium — Denmark Wind Generation Forecast Correction
 
-**Status:** 🚧 In development — EDA, Dashboard, API complete
-**Portfolio project. Not deployed in production.**
+**Status:** ✅ Live demo deployed — FastAPI + Swagger + Streamlit Dashboard + CI/CD
+**Portfolio project — live demo deployment (free-tier); not a production system.**
+
+**Live API:** https://energium-api.fly.dev/
+**Swagger UI:** https://energium-api.fly.dev/docs
+**Dashboard:** https://energium-gjycdxdjrzifbxjk6jt4zo.streamlit.app/
+**CI/CD:** GitHub Actions (`Fly Deploy`) — passing (56 s)
+
+> **Note on day labels:** `docs/DAY_*.md` filenames use **working-session numbering** (milestone order), not consecutive calendar days. Development included breaks; numbers indicate sequence of milestones, not elapsed time. Sections below are grouped by **Phase**.
+
+---
 
 ## Problem
 
@@ -37,6 +46,8 @@ Wind is computed from four settlement fields:
 | Resolution | Hourly |
 | Unit | MWh |
 
+**Forecast origin caveat:** `ForecastDayAhead` is a D-1 forecast (issued ~12–36 hours before the target hour). `actual_wind_mwh` is the realized generation at that hour. `lag_1h` / `ramp_1h` are available at `t-1`. **Model horizon: 1 hour (`t-1` → `t`), given the D-1 forecast.**
+
 ## Method
 
 **Residual learning** — the model predicts `error = actual − forecast`, and the final prediction is `forecast + predicted_error`.
@@ -67,8 +78,8 @@ Both use the same information set and the same evaluation metrics.
 
 **Correction (2026-11-03):** The Energinet MAE on the January 2026 test set is 645.24 MWh, not 637.97 as previously stated. The earlier figure was a computation error (different dataset slice). All Skill scores have been recalculated. The corrected Skill is 84.06%.
 
-**Reproducibility note:** The canonical training script is `src/build_features.py`. 
-It produces MAE = 102.85. The verifier is `src/check_mae.py` — it loads the saved model and asserts 
+**Reproducibility note:** The canonical training script is `src/build_features.py`.
+It produces MAE = 102.85. The verifier is `src/check_mae.py` — it loads the saved model and asserts
 MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 93.42 and 101.25; these are not the canonical result. The difference is due to `max_depth` (limited to 6 in the older script) and `callbacks` configuration, not feature changes.
 
 ## Final Feature Set (20 features)
@@ -78,6 +89,33 @@ MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 9
 **Definitions:**
 - `is_big_ramp = (|ramp_1h| > 500)` — extreme wind change.
 - `is_moderate_ramp = (0 < ramp_1h ≤ 200)` — moderate upward wind change.
+
+## Live API & Deployment (Fly.io)
+
+- **Host:** `energium-api` — region `fra` (Frankfurt).
+- **Endpoints:**
+  - `GET /` — health check: `{"status":"ok","model":"LightGBM","n_features":20,"best_iteration":297,"note":"no bias correction — see README for validation MAE"}`
+  - `POST /predict` — returns `original_forecast`, `predicted_error`, `corrected_forecast`, `bias_applied`
+  - `GET /docs` — Swagger UI (OAS 3.1)
+- **Verified live:** `POST /predict` returns e.g. `corrected_forecast: 2504.25` on test payload.
+- **Deploy config (`fly.toml`):**
+  - `dockerfile = 'api/Dockerfile'`
+  - `internal_port = 8000`
+  - `auto_stop_machines = 'off'`
+  - `min_machines_running = 1`
+- **Scale:** 1 machine (`fly scale count 1`) — free-tier quota.
+- **Docker image:** 183 MB deployed (920 MB full local build, 215 MB compressed).
+- **Base:** `python:3.12-slim` + `libgomp1`.
+- **`.dockerignore`:** excludes `venv/` (3.2 GB), `data/`, `notebooks/`, `docs/`, `tests/` — build context 3.3 GB → 786 KB.
+- **CI/CD:** GitHub Actions (`Fly Deploy`) — uses secret `FLY_API_TOKEN`; latest run 56 s, success.
+
+## Live Dashboard (Streamlit Cloud)
+
+- **URL:** https://energium-gjycdxdjrzifbxjk6jt4zo.streamlit.app/
+- **File:** `dashboard.py`
+- **Runtime:** Python 3.12 (explicitly set on Streamlit Cloud — 3.14 caused dependency failures).
+- **Requirements:** `requirements.txt` (root) = lightweight (8 packages: streamlit, pandas, plotly, statsmodels, matplotlib, pyarrow, lightgbm, scikit-learn). Heavy dev deps moved to `requirements-dev.txt`. **API uses `api/requirements.txt` — unaffected.**
+- **Content:** 3 questions, MAE comparison, anomalies, ACF/PACF, daily MAE, 4 cuts, feature importance.
 
 ## Error Analysis & Insights
 
@@ -105,6 +143,16 @@ MAE = 102.85. Earlier exploratory runs with different hyperparameters produced 9
 **Interpretation:** The residual ACF is **weak** across all lags. Lag-24 = 0.062 (daily seasonality) and lag-168 = 0.018 (weekly seasonality) are statistically significant given the large sample, but **practically small** (≈6% and ≈2% of variance). This does **not** justify a full seasonal model — at most, a single `hour × lag_24` interaction feature.
 
 **Critical:** The test ACF lag-1 (0.219) is **2× the full-series value** (0.108). January 2026 is not representative of the full period — it has stronger short-term correlation. This explains why test MAE (102.85) differs from validation MAE (102.46). Any seasonal feature must be validated on walk-forward CV, not on the test set alone.
+
+## Ljung-Box Test (Test Residuals)
+
+| Lag | LB statistic | p-value |
+|---|---|---|
+| 1 | 56.73 | < 0.0001 |
+| 24 | 328.03 | < 0.0001 |
+| 168 | 504.95 | < 0.0001 |
+
+**Interpretation:** Ljung-Box rejects white noise at all tested lags — residuals show serial correlation (magnitudes weak but statistically significant given n=743). Per Bergmeir et al. (2018), standard k-fold CV would not be valid in this situation; this project uses **Walk-Forward CV with `gap=168`**, which is a more conservative setup and protects against leakage. We therefore report **“gap=168 protects”** — not “CV validated by Ljung-Box.”
 
 ## Threshold Selection (Validation vs Test)
 
@@ -211,11 +259,14 @@ Verified on `features_final.parquet` with `is_gap == 0`:
 | Curtailment | Filtered before training (countertrade > 1700 MW, spot price < 0, 4h padding) |
 | Rolling features | Computed on `shift(1)` only; removed from final set (see Leakage Fix) |
 | Anomaly threshold | Computed on validation, not test (see Threshold Selection) |
+| Train/serve parity | Shared feature logic; 20 features; verified by checks |
 
 ## Literature Prior
 
 Jørgensen, B.S., Møller, J.K., Nystrup, P., Madsen, H. (2025). *Sequential methods for error correction of probabilistic wind power forecasts.* Expert Systems with Applications, Vol. 284, Article 127872.
 DOI: 10.1016/j.eswa.2025.127872
+
+Bergmeir, C., Hyndman, R.J., Koo, B. (2018). *A note on the validity of cross-validation for evaluating autoregressive time series prediction.* Computational Statistics & Data Analysis.
 
 **Relevance:** Peer-reviewed, Denmark-specific, LSTM-based forecast correction. Achieved up to 40% MAE improvement.
 
@@ -225,39 +276,113 @@ DOI: 10.1016/j.eswa.2025.127872
 
 ## Documentation
 
+The development log is organized **by phases** (what a reviewer looks for) and maps to the original **working-session day files** in `docs/`.
+
+### Phase 1 — Data & EDA
 | File | Content | Status |
 |---|---|---|
 | docs/DAY_1_FEASIBILITY.md | Feasibility Gate — data sources verified | ✅ |
-| docs/DAY_2_PIPELINE.md | Data pipeline | ✅ |
-| docs/DAY_3B_FEATURES.md | Feature engineering | ✅ |
+| docs/DAY_2_PIPELINE.md | Data pipeline (`merged.parquet`) | ✅ |
+| docs/DAY_3B_FEATURES.md | Feature engineering (`features.parquet` — 16,992 rows) | ✅ |
+| notebooks/01_eda.ipynb | EDA — 10 data checks | ✅ |
+
+### Phase 2 — Modeling
+| File | Content | Status |
+|---|---|---|
 | docs/DAY_4_BASELINES.md | Baseline models | ✅ |
-| docs/DAY_5_LSTM.md | LSTM training | ✅ |
+| docs/DAY_5_LSTM.md | LSTM training (MAE 181.33) | ✅ |
 | docs/DAY_6_LIGHTGBM.md | LightGBM training + leakage fix | ✅ |
-| docs/DAY_7_DECISION.md | Model decision | ✅ |
-| docs/DAY_8_FINAL_EVAL.md | Final test evaluation | ✅ |
-| docs/DAY_9_ROBUSTNESS.md | Robustness + error analysis + drift | ✅ |
-| docs/DAY_12_SUMMARY.md | Project summary | ⏳ |
+| docs/DAY_7_DECISION.md | Model decision — LightGBM wins | ✅ |
+
+### Phase 3 — Evaluation & Robustness
+| File | Content | Status |
+|---|---|---|
+| docs/DAY_8_FINAL_EVAL.md | Final test evaluation (MAE 102.85) | ✅ |
+| docs/DAY_9_ROBUSTNESS.md | Robustness + error analysis + DM test + drift | ✅ |
+| src/check_upramp.py | Up-Ramp verification — 242 events | ✅ |
+| src/check_ljungbox.py | Ljung-Box — p < 0.0001 at lags 1/24/168 | ✅ |
+| src/check_is_gap.py | `is_gap` diagnosis — 384 empty rows | ✅ |
+| src/sql_analysis.py | Error analysis by month / hour / ramp | ✅ |
+
+### Phase 4 — Production (API + Docker)
+| File | Content | Status |
+|---|---|---|
+| api/main.py | FastAPI — `/` health, `/predict` | ✅ |
+| api/Dockerfile | Docker — `python:3.12-slim` + `libgomp1` | ✅ |
+| api/requirements.txt | API dependencies only | ✅ |
+| src/pipeline.py | End-to-end pipeline verification | ✅ |
+| src/check_mae.py | Verifier — asserts MAE = 102.85 | ✅ |
+
+### Phase 5 — Deployment & CI/CD
+| File | Content | Status |
+|---|---|---|
+| fly.toml | Fly.io config — `auto_stop = 'off'`, `min_machines_running = 1` | ✅ |
+| .github/workflows/deploy.yml | GitHub Actions — `Fly Deploy` (56 s, passing) | ✅ |
+| .dockerignore | Build context 3.3 GB → 786 KB | ✅ |
+| docs/DAY_28_29_SUMMARY.md | Deploy + CI/CD + Streamlit live summary | ✅ |
+
+### Phase 6 — Dashboard (Streamlit)
+| File | Content | Status |
+|---|---|---|
+| dashboard.py | Streamlit — ACF/PACF, cuts, feature importance | ✅ |
+| requirements.txt | Lightweight — 8 packages (Streamlit Cloud) | ✅ |
+| requirements-dev.txt | Full dev env (heavy) | ✅ |
+
+### Summary
+| File | Content | Status |
+|---|---|---|
+| docs/DAY_12_SUMMARY.md | Project summary | ⏳ pending |
 
 ## Status
 
+### Phase 1 — Data & EDA ✅
 - ✅ Day 1: Feasibility Gate passed
 - ✅ Day 2: Pipeline (`merged.parquet`)
 - ✅ Day 3b: Features (`features.parquet` — 16,992 rows)
+- ✅ EDA: `notebooks/01_eda.ipynb` — 10 data checks
+
+### Phase 2 — Modeling ✅
 - ✅ Day 4: Baselines
 - ✅ Day 5: LSTM (MAE 181.33)
 - ✅ Day 6: LightGBM (MAE 100.21) + Leakage fix
 - ✅ Day 7: Decision — LightGBM wins
+
+### Phase 3 — Evaluation & Robustness ✅
 - ✅ Day 8: Final Test Eval (MAE 102.85)
 - ✅ Day 9: Robustness + Error Analysis + DM test + Drift analysis
-- ✅ EDA: `notebooks/01_eda.ipynb` — 10 data checks
-- ✅ Day 10: Dashboard (Streamlit) — graphs, ACF, cuts, threshold on val
-- ✅ Day 11: Production (FastAPI) — bias correction removed after validation
-- ✅ Day 11b: Docker build + run verified (energium-api, 920MB)
-- ✅ Day 12: Pipeline verification (`src/pipeline.py`) — end-to-end
 - ✅ Day 13: Leakage fix — gap=168 + features_final + 20 features (MAE 97.29 → 102.85)
-- ✅ Day 14: Up-Ramp verification — 242 events, bias +760.23 → +9.77 (check_upramp.py)
-- ⏳ Day 11c: Fly.io deployment (pending)
+- ✅ Day 14: Up-Ramp verification — 242 events, bias +760.23 → +9.77 (`check_upramp.py`)
+- ✅ Ljung-Box — p < 0.0001 at lags 1/24/168 (serial correlation; `gap=168` protects)
+- ✅ `is_gap` — 384 empty rows (9 blocks of 24–72h) — excluded
+
+### Phase 4 — Production (API + Docker) ✅
+- ✅ Day 10: Dashboard (Streamlit, local) — graphs, ACF, cuts, threshold on val
+- ✅ Day 11: Production (FastAPI) — bias correction removed after validation
+- ✅ Day 11b: Docker build + run verified (energium-api, 920 MB full local build)
+- ✅ Day 12: Pipeline verification (`src/pipeline.py`) — end-to-end
+
+### Phase 5 — Deployment & CI/CD ✅
+- ✅ Day 28: Fly.io deployment — LIVE (`https://energium-api.fly.dev/`)
+- ✅ Day 28: `/predict` verified live (corrected_forecast 2504.25)
+- ✅ Day 28: `.dockerignore` — build context 3.3 GB → 786 KB
+- ✅ Day 28: `is_gap` diagnosis — 384 empty rows
+- ✅ Day 28: Ljung-Box — p < 0.0001
+- ✅ Day 28: `summarize_gaps` utility (7 keys)
+- ✅ Day 29: `fly.toml` — `auto_stop = 'off'`, `min_machines_running = 1`
+- ✅ Day 29: `fly scale count 1` — 1 machine
+- ✅ Day 29: GitHub Actions CI/CD — passing (56 s)
+- ✅ Day 29: `FLY_API_TOKEN` secret configured
+- ✅ Day 29: Swagger UI verified in browser
+
+### Phase 6 — Dashboard (Streamlit Cloud) ✅
+- ✅ Day 29: `features_final.parquet` + `lgbm_model.pkl` added to GitHub
+- ✅ Day 29: `requirements.txt` lightweight; heavy deps → `requirements-dev.txt`
+- ✅ Day 29: Streamlit Cloud — LIVE (`https://energium-gjycdxdjrzifbxjk6jt4zo.streamlit.app/`)
+- ✅ Day 29: Streamlit Python 3.12 (fixed from 3.14)
+
+### Remaining
 - ⏳ Day 12b: Summary + Blog post
+- ⏳ Feedback from Dina Bavli
 
 ## Limitations
 
@@ -271,11 +396,16 @@ DOI: 10.1016/j.eswa.2025.127872
 - **Extreme ramp (>500 MWh/h)** is too rare in test (n=1) to draw conclusions.
 - **Rolling features** were evaluated but excluded due to unclear semantics and negligible contribution.
 - **ACF seasonality is weak** (lag-24 = 0.062, lag-168 = 0.018). A seasonal model is not justified by the ACF alone — candidate for walk-forward test.
+- **Residual serial correlation (Ljung-Box p < 0.0001 at lags 1/24/168).** Magnitudes are weak but statistically significant (n=743). `gap=168` and walk-forward CV are used as conservative protection; we do not claim full CV validation.
+- **`auto_stop_machines = 'off'` does not wake stopped machines** — machines were started manually once after config change; CI/CD redeploys keep them running.
+- **Free-tier deployment constraints:** 1 machine (`fly scale count 1`), no high-availability; cold start may occur on platform maintenance.
 
 ## Data Integrity Findings
 
 - `features_final.parquet`: 17,376 rows (after reindex to full hourly grid)
-- 384 gaps marked with `is_gap` — excluded from training and evaluation
+- 384 rows marked with `is_gap = True` — excluded from training and evaluation.
+- **Clarification:** `is_gap` marks **empty rows** (all feature/target columns NaN), **not missing timestamps**. The hourly grid is complete: `count_gaps` = 0 (`diff` = 1 h for all 17,375 consecutive rows; zero duplicates). The 384 empty rows appear in 9 contiguous blocks of 24–72 h (full days). 2.21% of rows.
+- `summarize_gaps(times)` — utility added for gap diagnostics; returns 7 keys (`n_gaps`, `total_missing_hours`, `gap_sizes_hours`, `n_small_gaps`, `small_gap_sizes_minutes`, `n_duplicates`, `n_zero_diffs`).
 - `HourUTC` dtype: `datetime64[us]` ✅
 - `lag_*` and `forecast_lag_*` computed by TIME (not rows) — verified by 12 tests
 - Action: Documented as Known Limitation (no interpolation)
@@ -368,7 +498,7 @@ git clone https://github.com/eliyahudahan/energium.git
 cd energium
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # full dev env (heavy); API uses api/requirements.txt
 # Data is not committed. See docs/DAY_2_PIPELINE.md for download instructions.
 # Run the canonical training script:
 python src/build_features.py
