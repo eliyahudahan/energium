@@ -1,11 +1,12 @@
 # 🌿 Energium — Denmark Wind Generation Forecast Correction
 
-**Status:** ✅ Live demo deployed — FastAPI + Swagger + Streamlit Dashboard + CI/CD
-**Portfolio project — live demo deployment (free-tier); not a production system.**
+**Status:** ✅ Completed — Live demo deployed (FastAPI + Swagger + Streamlit + CI/CD) + Blog post published
+**Portfolio project — live demo deployment (free-tier) on historical data; not a production system.**
 
 **Live API:** https://energium-api.fly.dev/
 **Swagger UI:** https://energium-api.fly.dev/docs
 **Dashboard:** https://energium-gjycdxdjrzifbxjk6jt4zo.streamlit.app/
+**LinkedIn Post:** https://lnkd.in/p/dYr6e435
 **CI/CD:** GitHub Actions (`Fly Deploy`) — passing (56 s)
 
 > **Note on day labels:** `docs/DAY_*.md` filenames use **working-session numbering** (milestone order), not consecutive calendar days. Development included breaks; numbers indicate sequence of milestones, not elapsed time. Sections below are grouped by **Phase**.
@@ -328,10 +329,11 @@ The development log is organized **by phases** (what a reviewer looks for) and m
 | requirements.txt | Lightweight — 8 packages (Streamlit Cloud) | ✅ |
 | requirements-dev.txt | Full dev env (heavy) | ✅ |
 
-### Summary
-| File | Content | Status |
+### Summary & Publication
+| File / Link | Content | Status |
 |---|---|---|
-| docs/DAY_12_SUMMARY.md | Project summary | ⏳ pending |
+| docs/DAY_12_SUMMARY.md | Project summary | ✅ |
+| LinkedIn post | Project announcement — https://lnkd.in/p/dYr6e435 | ✅ |
 
 ## Status
 
@@ -379,10 +381,7 @@ The development log is organized **by phases** (what a reviewer looks for) and m
 - ✅ Day 29: `requirements.txt` lightweight; heavy deps → `requirements-dev.txt`
 - ✅ Day 29: Streamlit Cloud — LIVE (`https://energium-gjycdxdjrzifbxjk6jt4zo.streamlit.app/`)
 - ✅ Day 29: Streamlit Python 3.12 (fixed from 3.14)
-
-### Remaining
-- ⏳ Day 12b: Summary + Blog post
-- ⏳ Feedback from Dina Bavli
+- ✅ Day 12b: Blog post — published: https://lnkd.in/p/dYr6e435
 
 ## Limitations
 
